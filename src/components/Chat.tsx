@@ -1,151 +1,112 @@
 "use client";
-
 import { useState, useEffect, useRef } from 'react';
+import { v4 as uuidv4 } from 'uuid';
 
 interface Message {
   id: string;
   text: string;
-  isUser: boolean;
+  role: 'user' | 'ai';
   timestamp: Date;
 }
 
-interface GiftPreferences {
-  interests: string[];
-  memorableGifts: string[];
-  desiredItems: string[];
-  budget: string;
-  hobbies: string[];
-  lifestyle: string[];
-}
-
 export default function Chat() {
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: '1',
-      text: 'Привет! 👋 Я твой персональный помощник по выбору подарков. Давай вместе найдем идеальные варианты для твоих близких! Расскажи, кому ты ищешь подарок?',
-      isUser: false,
-      timestamp: new Date()
-    }
-  ]);
-  
+  const [messages, setMessages] = useState<Message[]>([]);
   const [inputText, setInputText] = useState('');
   const [isTyping, setIsTyping] = useState(false);
-  const [conversationStage, setConversationStage] = useState(0);
-  const [giftPreferences, setGiftPreferences] = useState<GiftPreferences>({
-    interests: [],
-    memorableGifts: [],
-    desiredItems: [],
-    budget: '',
-    hobbies: [],
-    lifestyle: []
-  });
-  
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
+  // Прокрутка вниз при новых сообщениях
   useEffect(() => {
-    scrollToBottom();
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  // Логика анализа ответов пользователя
-  const analyzeUserResponse = (text: string): string[] => {
-    const lowerText = text.toLowerCase();
-    const extractedInfo: string[] = [];
-
-    // Извлечение интересов
-    const interests = ['техника', 'книги', 'спорт', 'музыка', 'искусство', 'кулинария', 'путешествия', 'игры', 'мода', 'красота'];
-    interests.forEach(interest => {
-      if (lowerText.includes(interest)) {
-        extractedInfo.push(interest);
-      }
-    });
-
-    // Извлечение бюджета
-    const budgetPatterns = ['до 1000', 'до 2000', 'до 5000', 'до 10000', 'дорого', 'недорого', 'бюджетно'];
-    budgetPatterns.forEach(pattern => {
-      if (lowerText.includes(pattern)) {
-        extractedInfo.push(`бюджет: ${pattern}`);
-      }
-    });
-
-    // Извлечение хобби
-    const hobbies = ['чтение', 'рисование', 'фотография', 'готовка', 'йога', 'бег', 'плавание', 'гитара', 'программирование'];
-    hobbies.forEach(hobby => {
-      if (lowerText.includes(hobby)) {
-        extractedInfo.push(hobby);
-      }
-    });
-
-    return extractedInfo;
-  };
-
-  // Генерация следующего вопроса на основе стадии разговора
-  const getNextQuestion = (stage: number, userResponse: string): string => {
-    const extractedInfo = analyzeUserResponse(userResponse);
-    
-    // Обновляем предпочтения на основе ответа
-    if (extractedInfo.length > 0) {
-      setGiftPreferences(prev => ({
-        ...prev,
-        interests: [...prev.interests, ...extractedInfo.filter(info => !info.includes('бюджет'))],
-        budget: extractedInfo.find(info => info.includes('бюджет')) || prev.budget
-      }));
+  // Первый запрос к Gemini — приветствие и старт диалога
+  useEffect(() => {
+    if (messages.length === 0) {
+      setIsTyping(true);
+      fetch('/api/gemini', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: [] }),
+      })
+        .then(res => res.json())
+        .then(data => {
+          if (data.text) {
+            setMessages([
+              {
+                id: uuidv4(),
+                text: data.text,
+                role: 'ai',
+                timestamp: new Date(),
+              },
+            ]);
+            // Для отладки:
+            console.log('[Gemini приветствие]:', data.text);
+          }
+        })
+        .finally(() => setIsTyping(false));
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-    const questions = [
-      "Отлично! А какие подарки тебе больше всего запомнились? Что произвело на тебя впечатление?",
-      "Интересно! А что бы ты хотел получить в подарок, но сам себе не покупаешь?",
-      "Понятно! А какие у тебя есть хобби или увлечения? Что тебя вдохновляет?",
-      "Классно! А как бы ты описал свой образ жизни? Активный, спокойный, творческий?",
-      "Отлично! А есть ли что-то, что ты давно хотел попробовать, но не решался?",
-      "Понятно! А что для тебя важнее в подарке - практичность или эмоции?",
-      "Интересно! А какие у тебя есть мечты или цели на ближайшее время?",
-      "Отлично! У меня уже есть достаточно информации. Хочешь, чтобы я сгенерировал секретный список идей подарков специально для тебя? 🎁"
-    ];
-
-    return questions[stage] || "Спасибо за ответы! У меня есть отличные идеи для тебя.";
-  };
-
+  // Отправка сообщения пользователя и получение ответа Gemini
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputText.trim()) return;
+    if (!inputText.trim() || isTyping) return;
 
     const userMessage: Message = {
-      id: Date.now().toString(),
+      id: uuidv4(),
       text: inputText.trim(),
-      isUser: true,
-      timestamp: new Date()
+      role: 'user',
+      timestamp: new Date(),
     };
-
-    setMessages(prev => [...prev, userMessage]);
+    const newMessages = [...messages, userMessage];
+    setMessages(newMessages);
     setInputText('');
     setIsTyping(true);
 
-    // Генерируем ответ ИИ на основе стадии разговора
-    setTimeout(() => {
-      const nextQuestion = getNextQuestion(conversationStage, inputText.trim());
-      
-      const aiMessage: Message = {
-        id: (Date.now() + 1).toString(),
-        text: nextQuestion,
-        isUser: false,
-        timestamp: new Date()
-      };
-
-      setMessages(prev => [...prev, aiMessage]);
-      setConversationStage(prev => prev + 1);
+    try {
+      const res = await fetch('/api/gemini', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: newMessages.map(m => ({ role: m.role, content: m.text })),
+        }),
+      });
+      const data = await res.json();
+      if (data.text) {
+        setMessages(prev => [
+          ...prev,
+          {
+            id: uuidv4(),
+            text: data.text,
+            role: 'ai',
+            timestamp: new Date(),
+          },
+        ]);
+        // Для отладки:
+        console.log('[Gemini ответ]:', data.text);
+      }
+    } catch (e) {
+      setMessages(prev => [
+        ...prev,
+        {
+          id: uuidv4(),
+          text: 'Ошибка при обращении к ИИ. Попробуйте ещё раз.',
+          role: 'ai',
+          timestamp: new Date(),
+        },
+      ]);
+    } finally {
       setIsTyping(false);
-    }, 1000 + Math.random() * 1500);
+    }
   };
 
   const formatTime = (date: Date) => {
-    return date.toLocaleTimeString('ru-RU', { 
-      hour: '2-digit', 
-      minute: '2-digit' 
+    return date.toLocaleTimeString('ru-RU', {
+      hour: '2-digit',
+      minute: '2-digit',
     });
   };
 
@@ -159,7 +120,7 @@ export default function Chat() {
           </div>
           <div>
             <h1 className="text-white font-semibold text-lg">Помощник по подаркам</h1>
-            <p className="text-white/80 text-sm">Онлайн • Ищу идеи для тебя</p>
+            <p className="text-white/80 text-sm">Онлайн • Giwant AI</p>
           </div>
         </div>
       </div>
@@ -169,25 +130,24 @@ export default function Chat() {
         {messages.map((message) => (
           <div
             key={message.id}
-            className={`flex ${message.isUser ? 'justify-end' : 'justify-start'} animate-fadeIn`}
+            className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'} animate-fadeIn`}
           >
             <div
               className={`max-w-xs sm:max-w-md md:max-w-lg lg:max-w-xl px-4 py-3 rounded-2xl shadow-sm transition-all duration-300 hover:shadow-md ${
-                message.isUser
+                message.role === 'user'
                   ? 'bg-gradient-to-r from-pink-400 to-pink-500 text-white rounded-br-md'
                   : 'bg-gray-600 text-white rounded-bl-md'
               }`}
             >
-              <p className="text-sm leading-relaxed font-medium">{message.text}</p>
+              <p className="text-sm leading-relaxed font-medium whitespace-pre-line">{message.text}</p>
               <p className={`text-xs mt-2 opacity-70 ${
-                message.isUser ? 'text-pink-100' : 'text-gray-300'
+                message.role === 'user' ? 'text-pink-100' : 'text-gray-300'
               }`}>
                 {formatTime(message.timestamp)}
               </p>
             </div>
           </div>
         ))}
-        
         {/* Индикатор печати */}
         {isTyping && (
           <div className="flex justify-start animate-fadeIn">
@@ -200,7 +160,6 @@ export default function Chat() {
             </div>
           </div>
         )}
-        
         <div ref={messagesEndRef} />
       </div>
 
@@ -213,7 +172,7 @@ export default function Chat() {
               type="text"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              placeholder="Расскажи о своих предпочтениях..."
+              placeholder="Введите сообщение..."
               className="w-full px-4 py-3 bg-gray-100 border border-gray-200 rounded-full focus:outline-none focus:ring-2 focus:ring-pink-400 focus:border-transparent transition-all duration-200 text-gray-800 placeholder-gray-500"
               disabled={isTyping}
             />
@@ -223,17 +182,17 @@ export default function Chat() {
             disabled={!inputText.trim() || isTyping}
             className="bg-gradient-to-r from-pink-400 to-purple-500 hover:from-pink-500 hover:to-purple-600 disabled:from-gray-300 disabled:to-gray-400 text-white px-6 py-3 rounded-full font-medium transition-all duration-200 transform hover:scale-105 disabled:transform-none disabled:cursor-not-allowed shadow-lg hover:shadow-xl"
           >
-            <svg 
-              className="w-5 h-5" 
-              fill="none" 
-              stroke="currentColor" 
+            <svg
+              className="w-5 h-5"
+              fill="none"
+              stroke="currentColor"
               viewBox="0 0 24 24"
             >
-              <path 
-                strokeLinecap="round" 
-                strokeLinejoin="round" 
-                strokeWidth={2} 
-                d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" 
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"
               />
             </svg>
           </button>
@@ -251,7 +210,6 @@ export default function Chat() {
             transform: translateY(0);
           }
         }
-        
         .animate-fadeIn {
           animation: fadeIn 0.3s ease-out;
         }
