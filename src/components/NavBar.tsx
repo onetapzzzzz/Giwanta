@@ -6,6 +6,7 @@ import { useState, useRef } from 'react';
 const navLinks = [
   { href: '/', label: 'Главная' },
   { href: '/chat', label: 'Чат' },
+  { href: '/wishlist/secret123', label: 'Вишлист' },
   { href: '/profile', label: 'Профиль' },
 ];
 
